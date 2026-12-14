@@ -441,7 +441,7 @@ async function getPendingTasks(userId, limit = 100) {
         ORDER BY
             due_at ASC NULLS LAST,
             id DESC
-        LIMIT ${safeLimit}
+        LIMIT ${safeLimit}::int
     `;
 
     return rows.map(toTask);
@@ -473,7 +473,7 @@ async function getDueTasks(limit = 100) {
             AND tasks.due_at IS NOT NULL
             AND tasks.due_at <= NOW()
         ORDER BY tasks.due_at ASC
-        LIMIT ${safeLimit}
+        LIMIT ${safeLimit}::int
     `;
 
     return rows.map(toTask);
@@ -588,7 +588,7 @@ async function getShopping(userId, limit = 100) {
             user_id = ${ownerId}
             AND completed = FALSE
         ORDER BY created_at DESC
-        LIMIT ${safeLimit}
+        LIMIT ${safeLimit}::int
     `;
 
     return rows.map(toShopping);
@@ -725,7 +725,7 @@ async function getSummaryUsers(limit = 1000) {
         FROM users
         WHERE summary_hour IS NOT NULL
         ORDER BY id ASC
-        LIMIT ${safeLimit}
+        LIMIT ${safeLimit}::int
     `;
 
     return rows.map(normalizeUser);

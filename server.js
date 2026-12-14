@@ -41,7 +41,7 @@ function securityHeaders(response) {
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self' https://telegram.org; " +
+        "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; " +
         "style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
         "connect-src 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org"
     );

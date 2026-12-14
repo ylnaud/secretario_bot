@@ -258,17 +258,17 @@ module.exports = async function handler(req, res) {
         const rows = await sql`
           UPDATE tasks
           SET
-            title = CASE WHEN ${hasTitle}
+            title = CASE WHEN ${hasTitle}::boolean
               THEN ${title} ELSE title END,
-            description = CASE WHEN ${hasDescription}
+            description = CASE WHEN ${hasDescription}::boolean
               THEN ${description} ELSE description END,
-            due_at = CASE WHEN ${hasDueAt}
+            due_at = CASE WHEN ${hasDueAt}::boolean
               THEN ${dueDate ? dueDate.toISOString() : null}::timestamptz
               ELSE due_at END,
-            completed = CASE WHEN ${hasCompleted}
+            completed = CASE WHEN ${hasCompleted}::boolean
               THEN ${hasCompleted ? body.completed : false}
               ELSE completed END,
-            recurrence = CASE WHEN ${hasRecurrence}
+            recurrence = CASE WHEN ${hasRecurrence}::boolean
               THEN ${recurrence} ELSE recurrence END,
             updated_at = NOW()
           WHERE
@@ -546,9 +546,9 @@ module.exports = async function handler(req, res) {
         const rows = await sql`
           UPDATE shopping_items
           SET
-            name = CASE WHEN ${hasName}
+            name = CASE WHEN ${hasName}::boolean
               THEN ${name} ELSE name END,
-            completed = CASE WHEN ${hasCompleted}
+            completed = CASE WHEN ${hasCompleted}::boolean
               THEN ${hasCompleted ? body.completed : false}
               ELSE completed END,
             updated_at = NOW()
