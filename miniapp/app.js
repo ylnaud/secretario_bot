@@ -153,6 +153,7 @@ function newTask() {
           id="taskInput"
           type="text"
           placeholder="Ej. Comprar comida para los animales"
+          maxlength="500"
           autocomplete="off"
         >
       </div>
@@ -445,6 +446,7 @@ function newReminder() {
           id="reminderInput"
           type="text"
           placeholder="Ej. Llamar al jefe"
+          maxlength="500"
           autocomplete="off"
         >
 
@@ -607,6 +609,7 @@ function addShopping() {
           id="shoppingInput"
           type="text"
           placeholder="Ej. Leche"
+          maxlength="200"
           autocomplete="off"
         >
 
@@ -911,14 +914,14 @@ function home() {
  * configurable que tiene el bot.
  */
 
-let settings = { summary_hour: null };
+let settings = { summary_hour: null, timezone: 'Atlantic/Canary' };
 
 
 async function loadSettings() {
 
   try {
     const response = await apiCall('settings');
-    settings = response.settings || { summary_hour: null };
+    settings = response.settings || { summary_hour: null, timezone: 'Atlantic/Canary' };
   } catch (error) {
     console.error('No se pudieron cargar los ajustes:', error);
   }
@@ -928,10 +931,32 @@ async function loadSettings() {
 function showSettings() {
 
   const actual = settings.summary_hour;
+  const zonaActual = settings.timezone || 'Atlantic/Canary';
+  const zonaMovil =
+    Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const horas = Array.from({ length: 24 }, (_, h) =>
     `<option value="${h}" ${h === actual ? 'selected' : ''}>` +
     `${String(h).padStart(2, '0')}:00</option>`
+  ).join('');
+
+  const zonas = [...new Set([
+    zonaActual,
+    zonaMovil,
+    'Atlantic/Canary',
+    'Europe/Madrid',
+    'America/Havana',
+    'America/Mexico_City',
+    'America/Bogota',
+    'America/Lima',
+    'America/Santiago',
+    'America/Argentina/Buenos_Aires',
+    'UTC'
+  ].filter(Boolean))];
+
+  const opcionesZona = zonas.map(zona =>
+    `<option value="${zona}" ${zona === zonaActual ? 'selected' : ''}>` +
+    `${zona}</option>`
   ).join('');
 
   openModal(
@@ -949,9 +974,18 @@ function showSettings() {
         </select>
       </div>
 
+      <div class="form-group">
+        <label>Tu zona horaria</label>
+
+        <select id="timezone">
+          ${opcionesZona}
+        </select>
+      </div>
+
       <p style="color:var(--hint);font-size:13px;margin-bottom:15px">
         Cada mañana te llega al chat del bot un mensaje con las
         tareas del día, las atrasadas y la lista de la compra.
+        La hora se entiende en tu zona horaria.
       </p>
 
       <button class="form-button" onclick="saveSettings()">
@@ -972,7 +1006,8 @@ async function saveSettings() {
     const response = await apiCall('settings', {
       method: 'PUT',
       body: JSON.stringify({
-        summary_hour: valor === '' ? null : Number(valor)
+        summary_hour: valor === '' ? null : Number(valor),
+        timezone: document.getElementById("timezone").value
       })
     });
 

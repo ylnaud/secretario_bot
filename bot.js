@@ -1,7 +1,14 @@
 require('dotenv').config();
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
-const OWNER_ID = Number(process.env.OWNER_ID);
+
+/*
+   ADMIN_ID/OWNER_ID es opcional y ya no decide quién puede
+   usar el bot. Solo identifica a la persona administradora
+   para conservar/migrar sus datos antiguos si hace falta.
+*/
+const ADMIN_ID =
+    process.env.ADMIN_ID || process.env.OWNER_ID || '';
 
 /*
    Las variables se validan ANTES de cargar la base de
@@ -11,11 +18,6 @@ const OWNER_ID = Number(process.env.OWNER_ID);
 
 if (!BOT_TOKEN) {
     console.error('❌ Falta BOT_TOKEN en .env');
-    process.exit(1);
-}
-
-if (!OWNER_ID) {
-    console.error('❌ Falta OWNER_ID en .env');
     process.exit(1);
 }
 
@@ -32,6 +34,8 @@ const {
 } = require('telegraf');
 
 const {
+    ensureSchema,
+    getOrCreateUser,
     getOwnerUserId,
     addTask,
     scheduleNext,
@@ -47,9 +51,18 @@ const {
     deleteShopping,
     getSummaryConfig,
     setSummaryHour,
+    setUserTimezone,
     markSummarySent,
+    claimSummary,
+    revertSummarySent,
+    getSummaryUsers,
+    setNotified,
     getStats
 } = require('./database');
+
+const {
+    isValidTimeZone
+} = require('./lib/validation');
 
 const tiempo = require('./tiempo');
 
@@ -61,12 +74,37 @@ const bot = new Telegraf(BOT_TOKEN);
 const sessions = new Map();
 const rateLimits = new Map();
 
-function authorized(ctx) {
+/*
+   Cada persona de Telegram tiene su propia fila y sus datos.
+   La caché evita escribir en la base en cada mensaje; caduca
+   a los cinco minutos y se borra al cambiar ajustes.
+*/
 
-    return (
-        ctx.from &&
-        ctx.from.id === OWNER_ID
-    );
+const userCache = new Map();
+const USER_CACHE_MS = 5 * 60 * 1000;
+
+async function usuarioDe(ctx) {
+
+    const telegramId = String(ctx.from.id);
+    const cached = userCache.get(telegramId);
+
+    if (cached && Date.now() - cached.at < USER_CACHE_MS) {
+        return cached.user;
+    }
+
+    const user = await getOrCreateUser(ctx.from);
+
+    if (userCache.size > 10000) {
+        userCache.clear();
+    }
+
+    userCache.set(telegramId, { user, at: Date.now() });
+
+    return user;
+}
+
+function olvidarUsuario(telegramId) {
+    userCache.delete(String(telegramId));
 }
 
 function checkRateLimit(ctx) {
@@ -127,9 +165,9 @@ function cancelMenu() {
     ]).resize();
 }
 
-function formatDate(dateString) {
+function formatDate(dateString, zona) {
 
-    return tiempo.formatear(dateString);
+    return tiempo.formatear(dateString, zona);
 }
 
 /*
@@ -187,11 +225,11 @@ function parseTime(text) {
    tarde y la noche, que van a las 18:00.
 */
 
-function parseNaturalDate(text) {
+function parseNaturalDate(text, zona) {
 
     const normalized = normalizeText(text);
 
-    const base = tiempo.ahora();
+    const base = tiempo.ahora(zona);
 
     const time = parseTime(normalized);
 
@@ -316,7 +354,7 @@ function parseNaturalDate(text) {
 
         let pared = conHoraOPorDefecto(base, 18);
 
-        if (!tiempo.esFutura(pared)) {
+        if (!tiempo.esFutura(pared, zona)) {
             pared = tiempo.sumarDias(pared, 1);
         }
 
@@ -466,13 +504,13 @@ function describeRecurrence(recurrence) {
 }
 
 
-function extractReminder(text) {
+function extractReminder(text, zona) {
 
     const normalized = normalizeText(text);
 
     const recurrence = parseRecurrence(normalized);
 
-    let parsed = parseNaturalDate(text);
+    let parsed = parseNaturalDate(text, zona);
 
     /*
        "cada día a las 9" no lleva ninguna fecha, solo una
@@ -484,12 +522,12 @@ function extractReminder(text) {
         const time = parseTime(normalized);
 
         let pared = tiempo.conHora(
-            tiempo.ahora(),
+            tiempo.ahora(zona),
             time ? time.hour : 9,
             time ? time.minute : 0
         );
 
-        if (!tiempo.esFutura(pared)) {
+        if (!tiempo.esFutura(pared, zona)) {
             pared = tiempo.sumarDias(pared, 1);
         }
 
@@ -615,7 +653,7 @@ function extractReminder(text) {
 
     return {
         text: cleanText,
-        date: tiempo.aInstante(parsed.pared),
+        date: tiempo.aInstante(parsed.pared, zona),
         recurrence
     };
 }
@@ -634,15 +672,46 @@ bot.use((ctx, next) => {
     return next();
 });
 
-bot.use((ctx, next) => {
+bot.use(async (ctx, next) => {
 
-    if (!authorized(ctx)) {
+    if (!ctx.from || ctx.from.is_bot) {
+        return;
+    }
 
-        ctx.reply(
-            '⛔ Acceso denegado. Este secretario es privado.'
-        ).catch(err => {
-            console.error('Error enviando denegación:', err.message);
-        });
+    /*
+       En grupos, las tareas de una persona quedarían a la
+       vista de las demás. El secretario se usa en privado;
+       los recordatorios llegan también al chat privado.
+    */
+
+    if (ctx.chat && ctx.chat.type !== 'private') {
+
+        if (ctx.callbackQuery) {
+            await ctx.answerCbQuery(
+                'Usa el secretario en un chat privado.'
+            ).catch(() => {});
+        } else {
+            await ctx.reply(
+                '🔒 Para cuidar tus datos, usa el secretario ' +
+                'en un chat privado con el bot.'
+            ).catch(() => {});
+        }
+
+        return;
+    }
+
+    try {
+
+        ctx.state.user = await usuarioDe(ctx);
+        ctx.state.timezone = ctx.state.user.timezone;
+
+    } catch (error) {
+
+        console.error('Error creando usuario:', error.message);
+
+        await ctx.reply(
+            '❌ No pude preparar tu cuenta. Inténtalo de nuevo.'
+        ).catch(() => {});
 
         return;
     }
@@ -693,15 +762,16 @@ function miniAppButton() {
 
 bot.start(async ctx => {
 
-    const taskCount = (await getPendingTasks()).length;
-    const shoppingCount = (await getShopping()).length;
+    const taskCount = (await getPendingTasks(ctx.state.user.id)).length;
+    const shoppingCount = (await getShopping(ctx.state.user.id)).length;
 
     await ctx.reply(
-        '🤖 SECRETARIO PERSONAL V3\n\n' +
+        '🤖 SECRETARIO PERSONAL\n\n' +
         '¡Hola! Estoy listo para ayudarte.\n\n' +
         `📊 Estado actual:\n` +
         `📋 Tareas pendientes: ${taskCount}\n` +
         `🛒 Artículos de compra: ${shoppingCount}\n\n` +
+        'Tus tareas son privadas: solo las ves tú.\n\n' +
         'Escribe /help para ver comandos disponibles.',
         mainMenu()
     );
@@ -752,14 +822,15 @@ bot.command('resumen', async ctx => {
 
     if (!argumento) {
 
-        await ctx.reply(await buildSummary(), mainMenu());
+        await ctx.reply(await buildSummary(ctx.state.user), mainMenu());
 
         return;
     }
 
     if (argumento === 'off' || argumento === 'no') {
 
-        await setSummaryHour(null);
+        await setSummaryHour(ctx.state.user.id, null);
+        olvidarUsuario(ctx.from.id);
 
         await ctx.reply(
             '🔕 Ya no recibirás el resumen diario.\n\n' +
@@ -786,17 +857,18 @@ bot.command('resumen', async ctx => {
         return;
     }
 
-    await setSummaryHour(hora);
+    await setSummaryHour(ctx.state.user.id, hora);
+    olvidarUsuario(ctx.from.id);
 
     /*
        Si la hora de hoy ya pasó, se marca como enviado para
        que no llegue de golpe justo al configurarlo.
     */
 
-    const ahoraPared = tiempo.ahora();
+    const ahoraPared = tiempo.ahora(ctx.state.timezone);
 
     if (ahoraPared.hour >= hora) {
-        await markSummarySent(tiempo.diaTexto(ahoraPared));
+        await markSummarySent(ctx.state.user.id, tiempo.diaTexto(ahoraPared));
     }
 
     await ctx.reply(
@@ -811,7 +883,7 @@ bot.command('resumen', async ctx => {
 
 bot.hears('☀️ Resumen del día', async ctx => {
 
-    await ctx.reply(await buildSummary(), mainMenu());
+    await ctx.reply(await buildSummary(ctx.state.user), mainMenu());
 });
 
 
@@ -850,6 +922,8 @@ const HELP_TEXT =
     '📊 Otros:\n' +
     '  • /help - Este mensaje\n' +
     '  • /id - Tu ID de usuario\n' +
+    '  • /zona - Ver o cambiar tu zona horaria\n' +
+    '  • /zona Europe/Madrid - Ejemplo\n' +
     '  • 📊 Resumen - Estadísticas\n' +
     '  • 🏠 Inicio - Menú principal';
 
@@ -873,11 +947,55 @@ bot.command('id', async ctx => {
     );
 });
 
+bot.command('zona', async ctx => {
+
+    const zona = ctx.message.text
+        .replace(/^\/zona(@\S+)?\s*/i, '')
+        .trim();
+
+    if (!zona) {
+
+        await ctx.reply(
+            `🌍 Tu zona horaria es ${ctx.state.timezone}.\n\n` +
+            'Para cambiarla escribe por ejemplo:\n' +
+            '/zona Europe/Madrid\n' +
+            '/zona Atlantic/Canary\n' +
+            '/zona America/Havana',
+            mainMenu()
+        );
+
+        return;
+    }
+
+    if (!isValidTimeZone(zona)) {
+
+        await ctx.reply(
+            '⚠️ Esa zona no existe. Usa un nombre como ' +
+            'Europe/Madrid o Atlantic/Canary.',
+            mainMenu()
+        );
+
+        return;
+    }
+
+    const user = await setUserTimezone(ctx.state.user.id, zona);
+
+    ctx.state.user = user;
+    ctx.state.timezone = user.timezone;
+    olvidarUsuario(ctx.from.id);
+
+    await ctx.reply(
+        `🌍 Zona horaria guardada: ${user.timezone}.\n` +
+        'Tus próximos recordatorios usarán esa hora.',
+        mainMenu()
+    );
+});
+
 bot.hears('🏠 Inicio', async ctx => {
 
     sessions.delete(ctx.from.id);
 
-    const taskCount = (await getPendingTasks()).length;
+    const taskCount = (await getPendingTasks(ctx.state.user.id)).length;
 
     await ctx.reply(
         `🏠 Volviendo al inicio...\n\n` +
@@ -925,8 +1043,6 @@ bot.hears(
     '⏰ Recordatorio',
     async ctx => {
 
-        if (!authorized(ctx)) return;
-
         sessions.set(
             ctx.from.id,
             {
@@ -960,10 +1076,8 @@ bot.hears(
     '📋 Mis tareas',
     async ctx => {
 
-        if (!authorized(ctx)) return;
-
         const tasks =
-            await getPendingTasks();
+            await getPendingTasks(ctx.state.user.id, 50);
 
         if (!tasks.length) {
 
@@ -1003,7 +1117,7 @@ bot.hears(
             await ctx.reply(
                 `📋 TAREA #${task.id}\n\n` +
                 `🔨 ${task.text}\n` +
-                `⏰ ${formatDate(task.due_at)}` +
+                `⏰ ${formatDate(task.due_at, ctx.state.timezone)}` +
                 (task.recurrence
                     ? `\n🔁 Se repite ${describeRecurrence(task.recurrence)}`
                     : ''),
@@ -1023,10 +1137,8 @@ bot.hears(
     '🛒 Compras',
     async ctx => {
 
-        if (!authorized(ctx)) return;
-
         const items =
-            await getShopping();
+            await getShopping(ctx.state.user.id, 50);
 
         if (!items.length) {
 
@@ -1093,10 +1205,8 @@ bot.hears(
     '📊 Resumen',
     async ctx => {
 
-        if (!authorized(ctx)) return;
-
         const stats =
-            await getStats();
+            await getStats(ctx.state.user.id);
 
         await ctx.reply(
             '📊 RESUMEN\n\n' +
@@ -1117,8 +1227,6 @@ CANCELAR
 bot.hears(
     '❌ Cancelar',
     async ctx => {
-
-        if (!authorized(ctx)) return;
 
         sessions.delete(
             ctx.from.id
@@ -1141,8 +1249,6 @@ bot.on(
     'text',
     async ctx => {
 
-        if (!authorized(ctx)) return;
-
         const session =
             sessions.get(
                 ctx.from.id
@@ -1157,7 +1263,8 @@ bot.on(
 
             const reminder =
                 extractReminder(
-                    ctx.message.text
+                    ctx.message.text,
+                    ctx.state.timezone
                 );
 
             if (reminder) {
@@ -1175,6 +1282,7 @@ bot.on(
 
                 const task =
                     await addTask(
+                        ctx.state.user.id,
                         reminder.text,
                         reminder.date.toISOString(),
                         reminder.recurrence
@@ -1183,7 +1291,7 @@ bot.on(
                 await ctx.reply(
                     '⏰ RECORDATORIO CREADO\n\n' +
                     `📋 ${task.text}\n` +
-                    `📅 ${formatDate(task.due_at)}\n` +
+                    `📅 ${formatDate(task.due_at, ctx.state.timezone)}\n` +
                     (task.recurrence
                         ? `🔁 Se repite ${describeRecurrence(task.recurrence)}\n`
                         : '') +
@@ -1205,6 +1313,16 @@ bot.on(
 
         const rawText =
             ctx.message.text;
+
+        if (rawText.length > 500) {
+
+            await ctx.reply(
+                '⚠️ El texto es demasiado largo. ' +
+                'Déjalo en 500 caracteres o menos.'
+            );
+
+            return;
+        }
 
         const text = sanitizeText(rawText);
 
@@ -1228,7 +1346,7 @@ bot.on(
             ) {
 
                 const task =
-                    await addTask(text);
+                    await addTask(ctx.state.user.id, text);
 
                 sessions.delete(
                     ctx.from.id
@@ -1252,7 +1370,7 @@ bot.on(
                 session.type === 'shopping'
             ) {
 
-                await addShopping(text);
+                await addShopping(ctx.state.user.id, text);
 
                 sessions.delete(
                     ctx.from.id
@@ -1276,7 +1394,7 @@ bot.on(
             ) {
 
                 const reminder =
-                    extractReminder(text);
+                    extractReminder(text, ctx.state.timezone);
 
                 if (!reminder) {
 
@@ -1306,6 +1424,7 @@ bot.on(
 
                 const task =
                     await addTask(
+                        ctx.state.user.id,
                         reminder.text,
                         reminder.date.toISOString(),
                         reminder.recurrence
@@ -1318,7 +1437,7 @@ bot.on(
                 await ctx.reply(
                     '⏰ RECORDATORIO CREADO\n\n' +
                     `📋 ${task.text}\n` +
-                    `📅 ${formatDate(task.due_at)}\n` +
+                    `📅 ${formatDate(task.due_at, ctx.state.timezone)}\n` +
                     (task.recurrence
                         ? `🔁 Se repite ${describeRecurrence(task.recurrence)}\n`
                         : '') +
@@ -1357,13 +1476,11 @@ bot.action(
     /^done:(\d+)$/,
     async ctx => {
 
-        if (!authorized(ctx)) return;
-
         const id =
             Number(ctx.match[1]);
 
         const ok =
-            await completeTask(id);
+            await completeTask(ctx.state.user.id, id);
 
         await ctx.answerCbQuery(
             ok
@@ -1387,7 +1504,7 @@ bot.action(
             Number(ctx.match[1]);
 
         const ok =
-            await stopRecurrence(id);
+            await stopRecurrence(ctx.state.user.id, id);
 
         await ctx.answerCbQuery(
             ok
@@ -1440,14 +1557,17 @@ bot.action(
         const id =
             Number(ctx.match[1]);
 
-        await deleteTask(id);
+        const ok =
+            await deleteTask(ctx.state.user.id, id);
 
         await ctx.answerCbQuery(
-            'Tarea eliminada 🗑️'
+            ok ? 'Tarea eliminada 🗑️' : 'No encontrada'
         );
 
         await ctx.editMessageText(
-            `✅ Tarea #${id} eliminada.`
+            ok
+                ? `✅ Tarea #${id} eliminada.`
+                : '❌ Esa tarea no existe o no es tuya.'
         );
     }
 );
@@ -1473,19 +1593,20 @@ bot.action(
     /^shopdone:(\d+)$/,
     async ctx => {
 
-        if (!authorized(ctx)) return;
-
         const id =
             Number(ctx.match[1]);
 
-        await completeShopping(id);
+        const ok =
+            await completeShopping(ctx.state.user.id, id);
 
         await ctx.answerCbQuery(
-            'Compra completada ✅'
+            ok ? 'Compra completada ✅' : 'No encontrada'
         );
 
         await ctx.editMessageText(
-            '✅ Compra completada.'
+            ok
+                ? '✅ Compra completada.'
+                : '❌ Esa compra no existe o no es tuya.'
         );
     }
 );
@@ -1525,14 +1646,17 @@ bot.action(
         const id =
             Number(ctx.match[1]);
 
-        await deleteShopping(id);
+        const ok =
+            await deleteShopping(ctx.state.user.id, id);
 
         await ctx.answerCbQuery(
-            'Compra eliminada 🗑️'
+            ok ? 'Compra eliminada 🗑️' : 'No encontrada'
         );
 
         await ctx.editMessageText(
-            `✅ Compra #${id} eliminada.`
+            ok
+                ? `✅ Compra #${id} eliminada.`
+                : '❌ Esa compra no existe o no es tuya.'
         );
     }
 );
@@ -1581,14 +1705,16 @@ Un mensaje por la mañana con lo que hay por delante.
 const SUMMARY_HOUR_DEFAULT = 8;
 
 
-async function buildSummary() {
+async function buildSummary(user) {
+
+    const zona = user.timezone;
 
     const [tasks, shopping] = await Promise.all([
-        getPendingTasks(),
-        getShopping()
+        getPendingTasks(user.id, 500),
+        getShopping(user.id, 500)
     ]);
 
-    const hoy = tiempo.ahora();
+    const hoy = tiempo.ahora(zona);
 
     const atrasadas = [];
     const deHoy = [];
@@ -1602,7 +1728,7 @@ async function buildSummary() {
             continue;
         }
 
-        if (tiempo.esDelDia(task.due_at, hoy)) {
+        if (tiempo.esDelDia(task.due_at, hoy, zona)) {
             deHoy.push(task);
             continue;
         }
@@ -1617,7 +1743,7 @@ async function buildSummary() {
 
     let mensaje =
         '☀️ RESUMEN DEL DÍA\n' +
-        `${tiempo.formatear(new Date()).split(',').slice(0, 2).join(',')}\n`;
+        `${tiempo.formatear(new Date(), zona).split(',').slice(0, 2).join(',')}\n`;
 
     if (atrasadas.length) {
 
@@ -1625,7 +1751,7 @@ async function buildSummary() {
 
         for (const t of atrasadas.slice(0, 10)) {
             mensaje +=
-                `  • ${t.text} — ${tiempo.formatearCorto(t.due_at)}\n`;
+                `  • ${t.text} — ${tiempo.formatearCorto(t.due_at, zona)}\n`;
         }
     }
 
@@ -1635,7 +1761,7 @@ async function buildSummary() {
 
         for (const t of deHoy) {
             mensaje +=
-                `  • ${tiempo.soloHora(t.due_at)}  ${t.text}` +
+                `  • ${tiempo.soloHora(t.due_at, zona)}  ${t.text}` +
                 `${t.recurrence ? ' 🔁' : ''}\n`;
         }
     }
@@ -1655,7 +1781,7 @@ async function buildSummary() {
 
         mensaje +=
             `\n🔜 Lo siguiente: ${siguiente.text} ` +
-            `(${tiempo.formatearCorto(siguiente.due_at)})\n`;
+            `(${tiempo.formatearCorto(siguiente.due_at, zona)})\n`;
     }
 
     if (shopping.length) {
@@ -1699,37 +1825,71 @@ async function checkDailySummary() {
 
     try {
 
-        const config = await getSummaryConfig();
+        const users = await getSummaryUsers(1000);
 
-        if (config.hour === null || config.hour === undefined) {
-            return;
+        for (const user of users) {
+
+            try {
+
+                const hoy = tiempo.ahora(user.timezone);
+                const diaDeHoy = tiempo.diaTexto(hoy);
+
+                if (user.summary_sent_on === diaDeHoy) {
+                    continue;
+                }
+
+                if (hoy.hour < user.summary_hour) {
+                    continue;
+                }
+
+                const claimed =
+                    await claimSummary(user.id, diaDeHoy);
+
+                if (!claimed) {
+                    continue;
+                }
+
+                try {
+
+                    await bot.telegram.sendMessage(
+                        user.telegram_id,
+                        await buildSummary(user),
+                        mainMenu()
+                    );
+
+                    olvidarUsuario(user.telegram_id);
+
+                    console.log(
+                        `☀️ Resumen diario enviado a ${user.telegram_id}`
+                    );
+
+                } catch (error) {
+
+                    await revertSummarySent(
+                        user.id,
+                        user.summary_sent_on
+                    ).catch(() => {});
+
+                    console.error(
+                        '❌ Error enviando resumen a ' +
+                        `${user.telegram_id}:`,
+                        error.message
+                    );
+                }
+
+            } catch (error) {
+
+                console.error(
+                    '❌ Error con un resumen diario:',
+                    error.message
+                );
+            }
         }
-
-        const hoy = tiempo.ahora();
-        const diaDeHoy = tiempo.diaTexto(hoy);
-
-        if (config.sentOn === diaDeHoy) {
-            return;
-        }
-
-        if (hoy.hour < config.hour) {
-            return;
-        }
-
-        await bot.telegram.sendMessage(
-            OWNER_ID,
-            await buildSummary(),
-            mainMenu()
-        );
-
-        await markSummarySent(diaDeHoy);
-
-        console.log(`☀️ Resumen diario enviado (${diaDeHoy})`);
 
     } catch (error) {
 
         console.error(
-            '❌ Error con el resumen diario:',
+            '❌ Error comprobando resúmenes diarios:',
             error.message
         );
 
@@ -1766,7 +1926,16 @@ async function checkReminders() {
 
         for (const task of tasks) {
 
+            let next = null;
+
             try {
+
+                const claimed =
+                    await setNotified(task.user_id, task.id, true);
+
+                if (!claimed) {
+                    continue;
+                }
 
                 /*
                    Si se repite, se deja programada la
@@ -1774,7 +1943,7 @@ async function checkReminders() {
                    decir en el mismo mensaje cuándo vuelve.
                 */
 
-                const next =
+                next =
                     await scheduleNext(task);
 
                 const buttons = [
@@ -1797,19 +1966,15 @@ async function checkReminders() {
                 }
 
                 await bot.telegram.sendMessage(
-                    OWNER_ID,
+                    task.telegram_id,
                     '🔔 RECORDATORIO\n\n' +
                     `📋 ${task.text}\n` +
-                    `⏰ ${formatDate(task.due_at)}\n` +
+                    `⏰ ${formatDate(task.due_at, task.timezone)}\n` +
                     (next
-                        ? `🔁 Siguiente: ${formatDate(next.due_at)}\n`
+                        ? `🔁 Siguiente: ${formatDate(next.due_at, task.timezone)}\n`
                         : '') +
                     `🆔 ID: ${task.id}`,
                     Markup.inlineKeyboard(buttons)
-                );
-
-                await markNotified(
-                    task.id
                 );
 
                 console.log(
@@ -1818,6 +1983,14 @@ async function checkReminders() {
                 );
 
             } catch (error) {
+
+                if (next) {
+                    await deleteTask(task.user_id, next.id)
+                        .catch(() => {});
+                }
+
+                await setNotified(task.user_id, task.id, false)
+                    .catch(() => {});
 
                 console.error(
                     `❌ Error con recordatorio #${task.id}:`,
@@ -1865,8 +2038,10 @@ bot.catch((err, ctx) => {
     );
 
     ctx.reply(
-        '❌ Ocurrió un error inesperado.\n\n' +
-        'Por favor intenta de nuevo o escribe /help'
+        err.code === 'LIMIT'
+            ? `⚠️ ${err.message}`
+            : '❌ Ocurrió un error inesperado.\n\n' +
+              'Por favor intenta de nuevo o escribe /help'
     ).catch(replyErr => {
         console.error('Error enviando mensaje de error:', replyErr.message);
     });
@@ -1905,11 +2080,13 @@ async function main() {
 
     try {
 
-        const userId = await getOwnerUserId();
+        await ensureSchema();
 
-        console.log(
-            `🗄️  Base de datos conectada (usuario #${userId})`
-        );
+        if (ADMIN_ID) {
+            await getOwnerUserId();
+        }
+
+        console.log('🗄️  Base de datos conectada (multiusuario)');
 
     } catch (error) {
 
@@ -1947,11 +2124,13 @@ async function main() {
     );
 
     console.log(
-        '🤖 SECRETARIO PERSONAL V3 ENCENDIDO'
+        '🤖 SECRETARIO PERSONAL MULTIUSUARIO ENCENDIDO'
     );
 
     console.log(
-        `👤 Propietario: ${OWNER_ID}`
+        ADMIN_ID
+            ? '👤 Administrador opcional configurado'
+            : '👥 Abierto a cualquier usuario de Telegram'
     );
 
     console.log(
@@ -1967,7 +2146,7 @@ async function main() {
     );
 
     console.log(
-        `✅ Hora de inicio: ${tiempo.formatear(new Date())} (${tiempo.ZONA})`
+        `✅ Hora de inicio: ${tiempo.formatear(new Date(), tiempo.ZONA_DEFECTO)} (${tiempo.ZONA_DEFECTO} por defecto)`
     );
 
     await lanzarBot();

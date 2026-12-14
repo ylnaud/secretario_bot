@@ -1,337 +1,114 @@
-# 🤖 Guía de Integración: Bot + Mini App en Telegram
+# Guía de Telegram: bot multiusuario + Mini App
 
-## Visión General
-
-Tu proyecto tiene 3 componentes que deben conectarse:
+## Cómo funciona
 
 ```
-┌─────────────────────────────────────────────────┐
-│                  TELEGRAM APP                   │
-├─────────────────────────────────────────────────┤
-│  • Bot de comandos (/start, /help, etc)         │
-│  • Botones de menú (Nueva tarea, Mis tareas...) │
-│  • Mini App Web (Telegram WebView)              │
-└─────────────────────────────────────────────────┘
-          ↓ (Validación)
-┌─────────────────────────────────────────────────┐
-│              API REST (Vercel)                  │
-├─────────────────────────────────────────────────┤
-│  • /api/tasks        (CRUD tareas)              │
-│  • /api/shopping     (CRUD compras)             │
-│  • /api/reminders    (CRUD recordatorios)       │
-│  • Autentica con x-telegram-init-data           │
-└─────────────────────────────────────────────────┘
-          ↓ (Lectura/Escritura)
-┌─────────────────────────────────────────────────┐
-│         BASE DE DATOS PostgreSQL                │
-├─────────────────────────────────────────────────┤
-│  • Tareas, Compras, Recordatorios               │
-│  • Usuarios y sesiones                          │
-└─────────────────────────────────────────────────┘
+Persona en Telegram (chat privado)
+        │
+        ├── Bot: botones, tareas, compras y recordatorios
+        │
+        └── Mini App: la misma cuenta, con pantalla táctil
+                        │
+                   API con initData firmado
+                        │
+              PostgreSQL, datos por telegram_id
 ```
 
----
+Cualquier persona puede pulsar **Iniciar**. Su cuenta se crea
+sola la primera vez y sus tareas quedan separadas de las de
+las demás. No hay contraseña ni lista de personas permitidas.
 
-## PASO 1: Crear Bot en Telegram
+El `@usuario` real del bot no está en este repositorio. Para
+verlo o cambiarlo: Telegram → **@BotFather** → `/mybots` →
+elige el bot.
 
-### 1.1 Abrir @BotFather
+## 1. Crear o revisar el bot
 
-1. En Telegram, busca y abre **@BotFather**
-2. Escribe `/newbot`
-3. Elige un nombre: **Secretario Personal**
-4. Elige un username: **secretario_bot_tuname** (debe ser único)
+1. Abre **@BotFather** en Telegram.
+2. Para uno nuevo escribe `/newbot` y elige nombre y `@usuario`.
+3. Guarda el token en un sitio seguro. Será `BOT_TOKEN`.
+4. No pegues el token en GitHub, en un chat ni en capturas.
 
-### 1.2 Guardar el Token
+Si el bot ya existe, entra en `/mybots` y revisa su nombre,
+`@usuario` y botón de menú. No hace falta crear otro.
 
-BotFather te dará un token como:
+## 2. Base de datos
 
-```
-7123456789:ABCDEFGHijklmnopqrstuvwxyz_1a2b3c4d5e6f7g8h9i0j
-```
-
-**⚠️ COPIA Y GUARDA ESTE TOKEN** - lo necesitarás para `BOT_TOKEN` en `.env`
-
----
-
-## PASO 2: Obtener tu User ID
-
-### 2.1 Abrir @userinfobot
-
-1. En Telegram, busca y abre **@userinfobot**
-2. Escribe `/start`
-3. Recibirás un mensaje con tu User ID (número)
-
-**⚠️ COPIA Y GUARDA ESTE ID** - lo necesitarás para `OWNER_ID` en `.env`
-
-Ejemplo:
-```
-Your user id is: 987654321
-Your first name: Pedro
-```
-
----
-
-## PASO 3: Registrar la Mini App
-
-### 3.1 En @BotFather
-
-1. Abre **@BotFather**
-2. Escribe `/mybots`
-3. Selecciona tu bot: **Secretario Personal**
-4. Selecciona **Bot Settings**
-5. Selecciona **Menu Button**
-
-### 3.2 Configurar el Botón
-
-- **Label (Texto del botón):** `Abrir Secretario`
-- **URL:** `https://tu-proyecto.vercel.app`
-
-⚠️ La URL debe ser tu dominio de Vercel o tu servidor
-
-Resultado:
-- El bot tendrá un botón debajo del chat que abre tu Mini App
-- La Mini App se carga en un WebView de Telegram
-
----
-
-## PASO 4: Configurar Variables de Entorno
-
-### 4.1 Crear archivo `.env`
-
-```bash
-cp .env.example .env
-```
-
-### 4.2 Editar `.env`
-
-```env
-# Bot Token de @BotFather
-BOT_TOKEN=7123456789:ABCDEFGHijklmnopqrstuvwxyz_1a2b3c4d5e6f7g8h9i0j
-
-# Tu User ID de @userinfobot
-OWNER_ID=987654321
-
-# URL de tu base de datos PostgreSQL
-# Opciones recomendadas:
-# - Neon: https://neon.tech (gratuito, 1 proyecto)
-# - Supabase: https://supabase.com (gratuito)
-# - Railway: https://railway.app (pago)
-DATABASE_URL=postgresql://user:password@host:5432/secretario?sslmode=require
-
-# URL de tu Mini App (cuando hagas deploy a Vercel)
-MINI_APP_URL=https://tu-proyecto.vercel.app
-```
-
----
-
-## PASO 5: Desplegar a Vercel
-
-### 5.1 Conectar GitHub a Vercel
-
-1. Ir a https://vercel.com
-2. Hacer login con GitHub
-3. Seleccionar repositorio `secretario_bot`
-4. Vercel detectará automáticamente que es un proyecto Node.js
-
-### 5.2 Configurar Variables de Entorno
-
-En Vercel dashboard:
-1. Ir a **Settings**
-2. Ir a **Environment Variables**
-3. Añadir:
-   - `BOT_TOKEN`
-   - `OWNER_ID`
-   - `DATABASE_URL`
-   - `MINI_APP_URL`
-
-### 5.3 Deploy
-
-Vercel hará deploy automático en cada push a main.
-
-URL de tu Mini App:
-```
-https://secretario-bot.vercel.app
-```
-
----
-
-## PASO 6: Ejecutar el Bot
-
-### 6.1 Crear las tablas (solo la primera vez)
+Crea una PostgreSQL, por ejemplo en Neon, y guarda su cadena
+de conexión como `DATABASE_URL`. Bot, API y Mini App deben
+usar exactamente la misma base para ver los mismos datos.
 
 ```bash
 npm install
+cp .env.example .env
+# Rellena BOT_TOKEN y DATABASE_URL
 npm run init-db
 ```
 
-Si ya venías usando el bot con la base de datos local en JSON,
-sube esos datos con:
+`OWNER_ID` ya no es obligatorio. Si lo dejas configurado,
+solo marca a la persona administradora y permite migrar sus
+datos locales antiguos; no impide que otras personas lo usen.
 
-```bash
-npm run migrate
-```
-
-### 6.2 Arrancar
+## 3. Arrancar el bot
 
 ```bash
 npm start
 ```
 
-El bot estará escuchando comandos de Telegram.
+Debe quedar encendido 24/7 para enviar recordatorios y el
+resumen diario. Solo un proceso puede leer mensajes del bot;
+si hay dos, Telegram devuelve errores 409.
 
-### 6.3 Dónde ejecutarlo
+## 4. Mini App
 
-- **Termux (Android):** ver [TERMUX.md](TERMUX.md) — wake lock,
-  arranque automático y consumo de batería
-- **Tu ordenador:** durante el desarrollo
-- **Un servidor 24/7:** Railway, Render, Fly.io
+La forma más simple es servir bot, API y Mini App desde el
+mismo proceso con `PORT`, como en Render. La URL pública debe
+ser HTTPS.
 
-⚠️ El bot necesita un proceso vivo permanentemente, por eso no va
-en Vercel: allí solo vive la API y la Mini App.
+En @BotFather:
 
----
+1. `/mybots`
+2. Elige el bot.
+3. **Bot Settings → Menu Button**.
+4. Texto: `Abrir Secretario`.
+5. URL: la dirección HTTPS pública del servicio.
 
-## PASO 7: Probar la Integración
+Si la Mini App vive en otro sitio, configura `MINI_APP_URL`
+con esa URL HTTPS y usa la misma `DATABASE_URL` y el mismo
+`BOT_TOKEN` en la API, porque el `initData` se valida con el
+token del bot.
 
-### 7.1 Probar Bot
+## 5. Probar con dos personas
 
-1. Abre tu bot en Telegram
-2. Escribe `/start` → debe saludar y mostrar menú
-3. Prueba `/help` → muestra comandos disponibles
-4. Prueba `/id` → muestra tu ID
-5. Crea una tarea con **➕ Nueva tarea**
+1. Persona A: `/start`, crea una tarea y un recordatorio.
+2. Persona B: `/start` desde otra cuenta de Telegram.
+3. B no debe ver la tarea de A.
+4. B crea su propia compra.
+5. Cada recordatorio debe llegar solo a su dueño.
+6. Prueba `/zona Europe/Madrid` y `/resumen 8` en una cuenta.
 
-### 7.2 Probar Mini App
-
-1. En tu bot, debería haber un botón **"Abrir Secretario"**
-2. Haz click → se abre la Mini App
-3. Crea una tarea desde la Mini App
-4. Vuelve al bot con **/start** → verás la tarea creada
-
-### 7.3 Probar API Directa
-
-```bash
-# Obtener tareas
-curl -H "x-telegram-init-data: $(tg_init_data)" \
-     https://tu-proyecto.vercel.app/api/tasks
-
-# Crear tarea
-curl -X POST \
-     -H "x-telegram-init-data: $(tg_init_data)" \
-     -H "Content-Type: application/json" \
-     -d '{"title":"Test","due_at":null}' \
-     https://tu-proyecto.vercel.app/api/tasks
-```
-
----
-
-## Flujo Completo de Uso
+## Comandos
 
 ```
-1. Usuario abre Telegram
-   ↓
-2. Ve el botón "Abrir Secretario" en su bot
-   ↓
-3. Hace click → Se abre Mini App en WebView
-   ↓
-4. Mini App se conecta a la API con validación de Telegram
-   ↓
-5. Mini App carga tareas de la base de datos
-   ↓
-6. Usuario crea/edita tareas en la Mini App
-   ↓
-7. API guarda cambios en PostgreSQL
-   ↓
-8. Bot detecta recordatorios vencidos (cada 5 segundos)
-   ↓
-9. Bot envía notificación automática al usuario
-   ↓
-10. Usuario puede completar desde el bot o desde la Mini App
+/start              Crear la cuenta y ver el menú
+/help               Ayuda
+/app                Botón de la Mini App
+/zona               Ver tu zona horaria
+/zona Europe/Madrid Cambiar tu zona horaria
+/resumen            Ver el resumen ahora
+/resumen 8          Recibirlo cada día a las 8
+/resumen off        Apagar el resumen diario
+/id                 Tu ID numérico de Telegram
 ```
 
----
+## Problemas frecuentes
 
-## Troubleshooting
-
-### El bot no responde
-
-- [ ] Verificar que `BOT_TOKEN` es correcto
-- [ ] Verificar que `OWNER_ID` es correcto
-- [ ] Ver logs: `npm start`
-
-### La Mini App no carga
-
-- [ ] Verificar URL en @BotFather coincide con Vercel
-- [ ] Verificar que la API está respondiendo: `curl https://tu-proyecto.vercel.app/api/health`
-- [ ] Abrir DevTools en el navegador de Telegram
-
-### Las tareas no se guardan
-
-- [ ] Verificar que `DATABASE_URL` es válido
-- [ ] Verificar que la base de datos está creada
-- [ ] Ver logs de Vercel
-
-### Recordatorios no se envían
-
-- [ ] El bot debe estar ejecutándose 24/7
-- [ ] Verificar que `OWNER_ID` es el tuyo
-- [ ] Ver logs del bot
-
----
-
-## Comandos Disponibles
-
-```
-/start              - Iniciar y ver menú
-/help               - Ver lista de comandos
-/id                 - Ver tu ID de usuario
-➕ Nueva tarea      - Crear una tarea
-📋 Mis tareas       - Ver todas las tareas
-⏰ Recordatorio     - Crear recordatorio con fecha/hora
-🛒 Compras          - Ver lista de compras
-➕ Compra           - Añadir producto a compras
-📊 Resumen          - Ver estadísticas
-🏠 Inicio           - Volver al menú principal
-```
-
----
-
-## Archivos Clave
-
-```
-.env                          - Variables de entorno (NO commitear)
-bot.js                        - Bot de Telegram (proceso 24/7)
-database.js                   - Acceso a PostgreSQL desde el bot
-database-json.js              - Versión antigua en archivo local (respaldo)
-api/index.js                  - API REST (en Vercel)
-miniapp/                      - Mini App (HTML + JS + CSS)
-  ├── index.html             - Interfaz
-  ├── app.js                 - Lógica + conexión con API
-  └── style.css              - Estilos
-db/schema.sql                 - Tablas de PostgreSQL
-lib/db.js                     - Conexión a Neon
-lib/telegram.js               - Validación del initData de Telegram
-scripts/init-db.js            - Crea las tablas
-scripts/migrate-json-to-pg.js - Sube los datos locales a PostgreSQL
-package.json                  - Dependencias
-vercel.json                   - Configuración de Vercel
-```
-
-⚠️ **`DATABASE_URL` debe ser idéntico en `.env` y en Vercel.** Es lo
-que hace que el bot y la Mini App vean las mismas tareas.
-
----
-
-## Siguientes Pasos (Opcional)
-
-- [ ] Tareas recurrentes (cada día, cada semana)
-- [ ] Resumen diario automático
-- [ ] Exportar datos (JSON, CSV)
-- [ ] Dark mode en Mini App
-- [ ] Categorías de tareas
-- [ ] Notas/descripción en tareas
-- [ ] Sincronización en tiempo real con WebSockets
-
----
-
-¿Tienes alguna pregunta sobre la integración?
+- **No responde:** revisa que el proceso esté encendido y que
+  no haya otro proceso con el mismo bot.
+- **La Mini App dice que la abras desde el bot:** el
+  `initData` falta, caducó o el `BOT_TOKEN` de la API no es
+  el del bot.
+- **No llegan recordatorios:** el servidor estaba dormido o
+  apagado. Al despertar, los vencidos se envían.
+- **La hora sale cambiada:** cada persona puede fijar la suya
+  con `/zona Ciudad/Zona`, por ejemplo `/zona America/Havana`.

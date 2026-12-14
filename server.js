@@ -35,9 +35,22 @@ const MIME_TYPES = {
 };
 
 
+function securityHeaders(response) {
+
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; " +
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+        "connect-src 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org"
+    );
+}
+
 function sendJson(response, status, data) {
 
     response.statusCode = status;
+    securityHeaders(response);
 
     response.setHeader(
         'Content-Type',
@@ -67,7 +80,7 @@ function readJsonBody(request) {
 
             raw += chunk;
 
-            if (raw.length > MAX_BODY_BYTES) {
+            if (Buffer.byteLength(raw) > MAX_BODY_BYTES) {
 
                 reject(new Error('Petición demasiado grande'));
 
@@ -138,6 +151,7 @@ async function handleApi(request, response, pathname) {
     };
 
     response.json = function (data) {
+        securityHeaders(this);
         this.setHeader(
             'Content-Type',
             'application/json; charset=utf-8'
@@ -182,6 +196,8 @@ function serveStatic(response, pathname) {
 
         return;
     }
+
+    securityHeaders(response);
 
     fs.readFile(file, (error, content) => {
 
@@ -238,6 +254,20 @@ function start() {
             ) {
 
                 await handleApi(request, response, pathname);
+
+                return;
+            }
+
+            if (
+                request.method !== 'GET' &&
+                request.method !== 'HEAD' &&
+                !pathname.startsWith('/api')
+            ) {
+
+                sendJson(response, 405, {
+                    ok: false,
+                    error: 'Método no permitido'
+                });
 
                 return;
             }

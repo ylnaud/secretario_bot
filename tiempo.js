@@ -25,9 +25,22 @@
  */
 
 const { tzDate, format } = require('@formkit/tempo');
+const {
+    DEFAULT_TIMEZONE,
+    normalizeTimeZone
+} = require('./lib/validation');
 
-const ZONA =
-    process.env.TIMEZONE || 'Atlantic/Canary';
+/*
+   Zona por defecto para usuarios nuevos. Cada usuario puede
+   guardar la suya en la base de datos y cambiarla con /zona;
+   TIMEZONE se sigue aceptando por compatibilidad.
+*/
+const ZONA_DEFECTO = DEFAULT_TIMEZONE;
+const ZONA = ZONA_DEFECTO;
+
+function zonaSegura(zona) {
+    return normalizeTimeZone(zona, ZONA_DEFECTO);
+}
 
 
 /*
@@ -46,14 +59,14 @@ function dosDigitos(numero) {
    cuenta si en esa fecha regía el horario de verano.
 */
 
-function aInstante(pared) {
+function aInstante(pared, zona) {
 
     const texto =
         `${pared.year}-${dosDigitos(pared.month)}-` +
         `${dosDigitos(pared.day)}T` +
         `${dosDigitos(pared.hour)}:${dosDigitos(pared.minute)}`;
 
-    return tzDate(texto, ZONA);
+    return tzDate(texto, zonaSegura(zona));
 }
 
 
@@ -61,12 +74,12 @@ function aInstante(pared) {
    Qué marca el reloj del usuario en un instante dado.
 */
 
-function aPared(instante = new Date()) {
+function aPared(instante = new Date(), zona) {
 
     const texto = format({
         date: instante,
         format: 'YYYY-MM-DD HH:mm',
-        tz: ZONA
+        tz: zonaSegura(zona)
     });
 
     const [fecha, hora] = texto.split(' ');
@@ -77,8 +90,8 @@ function aPared(instante = new Date()) {
 }
 
 
-function ahora() {
-    return aPared(new Date());
+function ahora(zona) {
+    return aPared(new Date(), zona);
 }
 
 
@@ -203,8 +216,8 @@ COMPARAR Y MOSTRAR
 ====================================================
 */
 
-function esFutura(pared) {
-    return aInstante(pared).getTime() > Date.now();
+function esFutura(pared, zona) {
+    return aInstante(pared, zona).getTime() > Date.now();
 }
 
 
@@ -226,14 +239,16 @@ function diaTexto(pared = ahora()) {
    Comprueba si un instante cae dentro del día indicado.
 */
 
-function esDelDia(instante, pared = ahora()) {
+function esDelDia(instante, pared, zona) {
 
-    return diaTexto(aPared(new Date(instante))) ===
-        diaTexto(pared);
+    const dia = pared || ahora(zona);
+
+    return diaTexto(aPared(new Date(instante), zona)) ===
+        diaTexto(dia);
 }
 
 
-function soloHora(instante) {
+function soloHora(instante, zona) {
 
     return format({
         date: new Date(instante),
@@ -243,7 +258,7 @@ function soloHora(instante) {
 }
 
 
-function formatear(instante) {
+function formatear(instante, zona) {
 
     if (!instante) {
         return 'Sin fecha';
@@ -252,13 +267,13 @@ function formatear(instante) {
     return format({
         date: new Date(instante),
         format: { date: 'full', time: 'short' },
-        tz: ZONA,
+        tz: zonaSegura(zona),
         locale: 'es'
     });
 }
 
 
-function formatearCorto(instante) {
+function formatearCorto(instante, zona) {
 
     if (!instante) {
         return '';
@@ -267,7 +282,7 @@ function formatearCorto(instante) {
     return format({
         date: new Date(instante),
         format: 'D MMM HH:mm',
-        tz: ZONA,
+        tz: zonaSegura(zona),
         locale: 'es'
     });
 }
@@ -275,6 +290,8 @@ function formatearCorto(instante) {
 
 module.exports = {
     ZONA,
+    ZONA_DEFECTO,
+    zonaSegura,
     ahora,
     aPared,
     aInstante,

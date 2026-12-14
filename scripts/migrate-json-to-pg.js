@@ -20,8 +20,11 @@ if (!process.env.DATABASE_URL) {
     process.exit(1);
 }
 
-if (!process.env.OWNER_ID) {
-    console.error('❌ Falta OWNER_ID en .env');
+if (!process.env.OWNER_ID && !process.env.ADMIN_ID) {
+    console.error(
+        '❌ Falta OWNER_ID/ADMIN_ID: la migración necesita saber ' +
+        'a qué cuenta de Telegram pertenecen los datos antiguos.'
+    );
     process.exit(1);
 }
 
@@ -162,7 +165,7 @@ async function main() {
     const userId = await getOwnerUserId();
 
     console.log(
-        `👤 Usuario destino: #${userId} (telegram ${process.env.OWNER_ID})\n`
+        `👤 Usuario destino: #${userId} (telegram ${process.env.ADMIN_ID || process.env.OWNER_ID})\n`
     );
 
     const tasks =

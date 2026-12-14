@@ -34,13 +34,13 @@ Ctrl+C
 
 ### 2. Rellenar las variables
 
-Render te pedirá las tres marcadas como secretas. Cópialas
-del `.env` de Termux (`cat .env`):
+Render te pedirá las variables secretas. Rellénalas en su
+panel; no las pegues en GitHub ni en un chat:
 
 | Variable | De dónde sale |
 |---|---|
 | `BOT_TOKEN` | @BotFather |
-| `OWNER_ID` | @userinfobot |
+| `ADMIN_ID`/`OWNER_ID` | Opcional; ya no bloquea el uso |
 | `DATABASE_URL` | La misma de Neon/Vercel |
 
 `DATABASE_URL` tiene que ser **idéntica** a la de Vercel, o el
@@ -54,11 +54,12 @@ En los logs debes ver:
 
 ```
 🌐 Web y API escuchando en el puerto 10000
-🗄️  Base de datos conectada (usuario #1)
-🤖 SECRETARIO PERSONAL V3 ENCENDIDO
+🗄️  Base de datos conectada (multiusuario)
+🤖 SECRETARIO PERSONAL MULTIUSUARIO ENCENDIDO
 ```
 
-Escribe `/start` a tu bot para comprobarlo.
+Escribe `/start` a tu bot para comprobarlo. Otra persona
+también puede hacerlo: verá solo sus propias tareas.
 
 ### 4. Apuntar la Mini App a Render
 

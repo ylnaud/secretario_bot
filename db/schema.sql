@@ -76,6 +76,22 @@ ALTER TABLE users
 ADD COLUMN IF NOT EXISTS summary_sent_on DATE;
 
 
+/*
+   ZONA HORARIA POR USUARIO
+
+   Cada persona guarda la suya. Las cuentas que ya existían
+   quedan en Atlantic/Canary, que era la zona global anterior,
+   y pueden cambiarla con /zona en el bot o en Ajustes.
+*/
+
+ALTER TABLE users
+ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'Atlantic/Canary';
+
+UPDATE users
+SET timezone = 'Atlantic/Canary'
+WHERE timezone IS NULL OR timezone = '';
+
+
 CREATE INDEX IF NOT EXISTS tasks_user_id_idx
 ON tasks(user_id);
 
@@ -132,3 +148,21 @@ CREATE TABLE IF NOT EXISTS shopping_items (
 
 CREATE INDEX IF NOT EXISTS shopping_user_id_idx
 ON shopping_items(user_id);
+
+
+/*
+   Índices para las consultas multiusuario más frecuentes:
+   pendientes de una persona y recordatorios vencidos de todas.
+*/
+
+CREATE INDEX IF NOT EXISTS tasks_user_pending_due_idx
+ON tasks(user_id, completed, due_at);
+
+CREATE INDEX IF NOT EXISTS tasks_due_pending_idx
+ON tasks(completed, notified, due_at);
+
+CREATE INDEX IF NOT EXISTS shopping_user_pending_idx
+ON shopping_items(user_id, completed);
+
+CREATE INDEX IF NOT EXISTS users_summary_hour_idx
+ON users(summary_hour);
