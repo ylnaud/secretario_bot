@@ -1,12 +1,13 @@
 {
   "name": "secretario-telegram",
-  "version": "2.0.0",
-  "description": "Secretario personal Telegram + Mini App + PostgreSQL",
+  "version": "3.0.0",
+  "description": "Secretario personal multiusuario para Telegram + Mini App + PostgreSQL",
   "main": "bot.js",
   "scripts": {
     "start": "node bot.js",
     "init-db": "node scripts/init-db.js",
-    "migrate": "node scripts/migrate-json-to-pg.js"
+    "migrate": "node scripts/migrate-json-to-pg.js",
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
     "@formkit/tempo": "^1.1.0",
