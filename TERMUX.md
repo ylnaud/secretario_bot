@@ -57,8 +57,8 @@ Rellena:
 
 ```env
 BOT_TOKEN=el-token-de-@BotFather
-OWNER_ID=tu-id-de-@userinfobot
 DATABASE_URL=postgresql://...neon.tech/...?sslmode=require
+# ADMIN_ID/OWNER_ID es opcional y ya no bloquea el uso
 ```
 
 **Importante:** el `DATABASE_URL` tiene que ser **el mismo** que
@@ -94,9 +94,9 @@ npm start
 Deberías ver:
 
 ```
-🗄️  Base de datos conectada (usuario #1)
+🗄️  Base de datos conectada (multiusuario)
 ======================================
-🤖 SECRETARIO PERSONAL V3 ENCENDIDO
+🤖 SECRETARIO PERSONAL MULTIUSUARIO ENCENDIDO
 ```
 
 Ahora crea una tarea desde el bot y ábrela en la Mini App: debe

@@ -1969,7 +1969,7 @@ async function checkReminders() {
                     task.telegram_id,
                     '🔔 RECORDATORIO\n\n' +
                     `📋 ${task.text}\n` +
-                    `⏰ ${formatDate(task.due_at, ctx.state.timezone)}\n` +
+                    `⏰ ${formatDate(task.due_at, task.timezone)}\n` +
                     (next
                         ? `🔁 Siguiente: ${formatDate(next.due_at, task.timezone)}\n`
                         : '') +

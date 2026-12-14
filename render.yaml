@@ -25,8 +25,8 @@ services:
       - key: BOT_TOKEN
         sync: false
 
-      - key: OWNER_ID
-        sync: false
+      # ADMIN_ID/OWNER_ID es opcional: ya no bloquea el uso.
+      # Si ya existe en el panel, puede quedarse.
 
       - key: DATABASE_URL
         sync: false
@@ -36,7 +36,7 @@ services:
       - key: REMINDER_INTERVAL_MS
         value: "15000"
 
-      # La zona del usuario, no la del servidor: las horas que
-      # se escriben ("mañana a las 9") son las de su reloj.
-      - key: TIMEZONE
+      # Zona inicial de usuarios nuevos. Cada persona puede
+      # cambiar la suya con /zona o en Ajustes de la Mini App.
+      - key: DEFAULT_TIMEZONE
         value: Atlantic/Canary

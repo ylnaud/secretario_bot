@@ -4,8 +4,7 @@ const {
 } = require('../lib/telegram');
 const {
   ensureSchema,
-  getOrCreateUser,
-  setUserTimezone
+  getOrCreateUser
 } = require('../database');
 const {
   cleanText,
